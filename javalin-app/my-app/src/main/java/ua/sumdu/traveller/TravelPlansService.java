@@ -24,6 +24,7 @@ import ua.sumdu.traveller.model.TravelPlan;
 import ua.sumdu.traveller.model.TravelPlanSummary;
 
 public class TravelPlansService {
+    
     private static final Logger log = LoggerFactory.getLogger(TravelPlansService.class);
 
     public void getTravelPlans(Context ctx) {
@@ -124,5 +125,17 @@ public class TravelPlansService {
             ctx.status(HttpStatus.INTERNAL_SERVER_ERROR).json(error);
         }
     }
+    public void getTravelPlanById(Context ctx) {
+        
+    }
+
+    public void updateTravelPlanById(Context ctx) {
+        
+    }
+
+    public void deleteTravelPlanById(Context ctx) {
+        
+    }
+
 
 }
