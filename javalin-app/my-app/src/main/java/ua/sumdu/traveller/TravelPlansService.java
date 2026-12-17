@@ -4,6 +4,7 @@ import java.math.BigDecimal;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.sql.Statement;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -20,38 +21,29 @@ import io.javalin.http.HttpStatus;
 import io.javalin.validation.ValidationException;
 import ua.sumdu.traveller.model.CreateTravelPlanRequest;
 import ua.sumdu.traveller.model.ErrorResponse;
+import ua.sumdu.traveller.model.Location;
 import ua.sumdu.traveller.model.TravelPlan;
+import ua.sumdu.traveller.model.TravelPlanDetails;
 import ua.sumdu.traveller.model.TravelPlanSummary;
 
 public class TravelPlansService {
-    
+
     private static final Logger log = LoggerFactory.getLogger(TravelPlansService.class);
 
     public void getTravelPlans(Context ctx) {
         try (Connection conn = Database.getConnection(); Statement stmt = conn.createStatement()) {
-            ResultSet rs = stmt.executeQuery("select t.*, (select count(*) from locations l where l.travel_plan_id = t.id) as location_count from travel_plans t");
+            ResultSet rs = stmt.executeQuery("select t.*, (select count(*) from locations l where l.travel_plan_id = t.id) as location_count from travel_plans t order by t.updated_at desc");
             List<TravelPlanSummary> plans = new ArrayList<>();
             while(rs.next()){
                 plans.add( new TravelPlanSummary(
-                    new TravelPlan(rs.getObject("id", UUID.class),
-                        rs.getString("title"),
-                        rs.getString("description"),
-                        rs.getObject("start_date", LocalDate.class),
-                        rs.getObject("end_date", LocalDate.class),
-                        rs.getBigDecimal("budget"),
-                        rs.getString("currency"),
-                        rs.getBoolean("is_public"),
-                        rs.getInt("version"),
-                        rs.getObject("created_at", OffsetDateTime.class),
-                        rs.getObject("updated_at", OffsetDateTime.class)
-                        ),rs.getInt("location_count")));
+                    mapPlan(rs),
+                    rs.getInt("location_count")
+                ));
             }
             
             ctx.status(HttpStatus.OK).json(plans);
         } catch (Exception e) {
-            var msg = e.getMessage() != null ? e.getMessage() : "Unknown error";
-            var error = new ErrorResponse("Internal error", List.of(msg), Instant.now().toString());
-            ctx.status(HttpStatus.INTERNAL_SERVER_ERROR).json(error);
+            internalError(ctx, "list travel plans", e);
         }
     }
 
@@ -96,19 +88,7 @@ public class TravelPlansService {
                 pstmt.setBoolean(7, isPublic);
                 try (ResultSet rs = pstmt.executeQuery()) {
                     if (rs.next()) {
-                        TravelPlan created = new TravelPlan(
-                            rs.getObject("id", UUID.class),
-                            rs.getString("title"),
-                            rs.getString("description"),
-                            rs.getObject("start_date", LocalDate.class),
-                            rs.getObject("end_date", LocalDate.class),
-                            rs.getBigDecimal("budget"),
-                            rs.getString("currency"),
-                            rs.getBoolean("is_public"),
-                            rs.getInt("version"),
-                            rs.getObject("created_at", OffsetDateTime.class),
-                            rs.getObject("updated_at", OffsetDateTime.class)
-                        );
+                        TravelPlan created = mapPlan(rs);
                         ctx.status(HttpStatus.CREATED).json(created);
                     }
                 }
@@ -120,13 +100,45 @@ public class TravelPlansService {
             var valError = new ErrorResponse("Validation error", messages ,Instant.now().toString());
             ctx.status(HttpStatus.BAD_REQUEST).json(valError);
         }catch (Exception e) {
-            var msg = e.getMessage() != null ? e.getMessage() : "Unknown error";
-        var error = new ErrorResponse("Internal server error", List.of(msg), Instant.now().toString());
-            ctx.status(HttpStatus.INTERNAL_SERVER_ERROR).json(error);
+            internalError(ctx, "create travel plan", e);
         }
     }
+
     public void getTravelPlanById(Context ctx) {
-        
+        try{
+            UUID id = parseUUID( ctx);
+
+            String sql = "SELECT * FROM travel_plans WHERE id = ?";
+            try (Connection conn = Database.getConnection(); PreparedStatement stmt = conn.prepareStatement(sql)) {
+                stmt.setObject(1, id);
+                
+                try(ResultSet rs = stmt.executeQuery()){
+                    if(rs.next()){
+                        TravelPlan trvPlan = mapPlan(rs);
+                        
+                        List<Location> locations = new ArrayList<>();
+                        try(PreparedStatement locStmt = conn.prepareStatement("SELECT * FROM locations WHERE travel_plan_id = ? ORDER BY visit_order")){
+                            locStmt.setObject(1, id);
+                            try (ResultSet locRs = locStmt.executeQuery();) {
+                            while (locRs.next()) {
+                                locations.add(mapLocation(locRs));
+                            }
+                         }
+                        }
+                        
+                        TravelPlanDetails travelPlanDetails = new TravelPlanDetails(trvPlan, locations);
+                        ctx.status(HttpStatus.OK).json(travelPlanDetails);
+
+                    }else{
+                        ctx.status(HttpStatus.NOT_FOUND).json(new ErrorResponse("Travel plan not found", null, Instant.now().toString()));
+                    }
+                }
+                
+                
+            } 
+        }catch (Exception e) {
+            internalError(ctx, "get travel plan", e);
+        }
     }
 
     public void updateTravelPlanById(Context ctx) {
@@ -137,5 +149,55 @@ public class TravelPlansService {
         
     }
 
+    private TravelPlan mapPlan(ResultSet rs) throws SQLException{
+        return new TravelPlan(
+                rs.getObject("id", UUID.class),
+                rs.getString("title"),
+                rs.getString("description"),
+                rs.getObject("start_date", LocalDate.class),
+                rs.getObject("end_date", LocalDate.class),
+                rs.getBigDecimal("budget"),
+                rs.getString("currency"),
+                rs.getBoolean("is_public"),
+                rs.getInt("version"),
+                rs.getObject("created_at", OffsetDateTime.class),
+                rs.getObject("updated_at", OffsetDateTime.class)
+                );
+    }
+
+    private Location mapLocation(ResultSet rs) throws SQLException{
+        return new Location(
+            rs.getObject("id", UUID.class),
+            rs.getObject("travel_plan_id", UUID.class),
+            rs.getString("name"),
+            rs.getString("address"),
+            rs.getBigDecimal("latitude"),
+            rs.getBigDecimal("longitude"),
+            rs.getInt("visit_order"),
+            rs.getObject("arrival_date", OffsetDateTime.class),
+            rs.getObject("departure_date", OffsetDateTime.class),
+            rs.getBigDecimal("budget"),
+            rs.getString("notes"),
+            rs.getObject("created_at", OffsetDateTime.class)
+        );
+    }
+
+    private UUID parseUUID(Context ctx){
+        try{
+            UUID id = UUID.fromString(ctx.pathParam("id"));
+            return id;
+        }catch(IllegalArgumentException e ){
+            var message = e.getMessage() != null ? List.of(e.getMessage()) : List.of("Provided id is not UUID format");
+            var valError = new ErrorResponse("Invalid id", message ,Instant.now().toString());
+            ctx.status(HttpStatus.BAD_REQUEST).json(valError);
+            return null; 
+        } 
+    }
+
+    private void internalError(Context ctx, String action, Exception e) {
+        log.error("Failed to {}", action, e);
+        ctx.status(HttpStatus.INTERNAL_SERVER_ERROR)
+        .json(new ErrorResponse("Internal server error", null, Instant.now().toString()));
+    }
 
 }
