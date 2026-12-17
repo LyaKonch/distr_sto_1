@@ -8,7 +8,6 @@ import ua.sumdu.traveller.model.HealthCheck;
 import java.sql.Connection;
 import java.sql.Statement;
 import java.time.Instant;
-import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
