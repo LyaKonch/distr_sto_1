@@ -39,14 +39,14 @@ public class TravelPlansService {
             List<TravelPlanSummary> plans = new ArrayList<>();
             while(rs.next()){
                 plans.add( new TravelPlanSummary(
-                    mapPlan(rs),
+                    Mappers.mapPlan(rs),
                     rs.getInt("location_count")
                 ));
             }
             
             ctx.status(HttpStatus.OK).json(plans);
         } catch (Exception e) {
-            internalError(ctx, "list travel plans", e);
+            HttpHelpers.internalError(ctx, "list travel plans", e);
         }
     }
 
@@ -91,7 +91,7 @@ public class TravelPlansService {
                 pstmt.setBoolean(7, isPublic);
                 try (ResultSet rs = pstmt.executeQuery()) {
                     if (rs.next()) {
-                        TravelPlan created = mapPlan(rs);
+                        TravelPlan created = Mappers.mapPlan(rs);
                         ctx.status(HttpStatus.CREATED).json(created);
                     }
                 }
@@ -103,13 +103,13 @@ public class TravelPlansService {
             var valError = new ErrorResponse("Validation error", messages ,Instant.now().toString());
             ctx.status(HttpStatus.BAD_REQUEST).json(valError);
         }catch (Exception e) {
-            internalError(ctx, "create travel plan", e);
+            HttpHelpers.internalError(ctx, "create travel plan", e);
         }
     }
 
     public void getTravelPlanById(Context ctx) {
         try{
-            UUID id = parseUUID( ctx);
+            UUID id = HttpHelpers.parseUUID( ctx);
             if (id == null) return;
 
             String sql = "SELECT * FROM travel_plans WHERE id = ?";
@@ -118,14 +118,14 @@ public class TravelPlansService {
                 
                 try(ResultSet rs = stmt.executeQuery()){
                     if(rs.next()){
-                        TravelPlan trvPlan = mapPlan(rs);
+                        TravelPlan trvPlan = Mappers.mapPlan(rs);
                         
                         List<Location> locations = new ArrayList<>();
                         try(PreparedStatement locStmt = conn.prepareStatement("SELECT * FROM locations WHERE travel_plan_id = ? ORDER BY visit_order")){
                             locStmt.setObject(1, id);
                             try (ResultSet locRs = locStmt.executeQuery();) {
                             while (locRs.next()) {
-                                locations.add(mapLocation(locRs));
+                                locations.add(Mappers.mapLocation(locRs));
                             }
                          }
                         }
@@ -141,13 +141,13 @@ public class TravelPlansService {
                 
             } 
         }catch (Exception e) {
-            internalError(ctx, "get travel plan", e);
+            HttpHelpers.internalError(ctx, "get travel plan", e);
         }
     }
 
     public void updateTravelPlanById(Context ctx) {
         try {
-            UUID id = parseUUID(ctx);
+            UUID id = HttpHelpers.parseUUID(ctx);
             if (id == null) return;
 
             UpdateTravelPlanRequest req = ctx.bodyValidator(UpdateTravelPlanRequest.class)
@@ -198,7 +198,7 @@ public class TravelPlansService {
 
                 try (ResultSet rs = stmt.executeQuery()) {
                     if (rs.next()) {
-                        TravelPlan updatedPlan = mapPlan(rs);
+                        TravelPlan updatedPlan = Mappers.mapPlan(rs);
                         ctx.status(HttpStatus.OK).json(updatedPlan);
                     } else {
                         // Перевіряємо, чи існує взагалі запис, чи просто не зійшлася версія
@@ -231,7 +231,7 @@ public class TravelPlansService {
                 var valError = new ErrorResponse("Validation error", messages, Instant.now().toString());
                 ctx.status(HttpStatus.BAD_REQUEST).json(valError);
             } else {
-                internalError(ctx, "update travel plan", e);
+                HttpHelpers.internalError(ctx, "update travel plan", e);
             }
         } 
         catch (ValidationException e) {
@@ -242,14 +242,14 @@ public class TravelPlansService {
             var valError = new ErrorResponse("Validation error", messages, Instant.now().toString());
             ctx.status(HttpStatus.BAD_REQUEST).json(valError);
         } catch (Exception e) {
-            internalError(ctx, "update travel plan", e);
+            HttpHelpers.internalError(ctx, "update travel plan", e);
         }
     }
 
 
     public void deleteTravelPlanById(Context ctx) {
         try{
-            UUID id = parseUUID(ctx);
+            UUID id = HttpHelpers.parseUUID(ctx);
             if (id == null) return;
 
             String sql = "DELETE FROM travel_plans WHERE id = ?";
@@ -264,59 +264,8 @@ public class TravelPlansService {
                 ctx.status(HttpStatus.NO_CONTENT);
             }       
         }catch (Exception e) {
-            internalError(ctx, "delete travel plan", e);
+            HttpHelpers.internalError(ctx, "delete travel plan", e);
         }
-    }
-
-    private TravelPlan mapPlan(ResultSet rs) throws SQLException{
-        return new TravelPlan(
-                rs.getObject("id", UUID.class),
-                rs.getString("title"),
-                rs.getString("description"),
-                rs.getObject("start_date", LocalDate.class),
-                rs.getObject("end_date", LocalDate.class),
-                rs.getBigDecimal("budget"),
-                rs.getString("currency"),
-                rs.getBoolean("is_public"),
-                rs.getInt("version"),
-                rs.getObject("created_at", OffsetDateTime.class),
-                rs.getObject("updated_at", OffsetDateTime.class)
-                );
-    }
-
-    private Location mapLocation(ResultSet rs) throws SQLException{
-        return new Location(
-            rs.getObject("id", UUID.class),
-            rs.getObject("travel_plan_id", UUID.class),
-            rs.getString("name"),
-            rs.getString("address"),
-            rs.getBigDecimal("latitude"),
-            rs.getBigDecimal("longitude"),
-            rs.getInt("visit_order"),
-            rs.getObject("arrival_date", OffsetDateTime.class),
-            rs.getObject("departure_date", OffsetDateTime.class),
-            rs.getBigDecimal("budget"),
-            rs.getString("notes"),
-            rs.getObject("created_at", OffsetDateTime.class)
-        );
-    }
-
-    private UUID parseUUID(Context ctx){
-        try{
-            UUID id = UUID.fromString(ctx.pathParam("id"));
-            return id;
-        }catch(IllegalArgumentException e ){
-            var message = e.getMessage() != null ? List.of(e.getMessage()) : List.of("Provided id is not UUID format");
-            var valError = new ErrorResponse("Invalid id", message ,Instant.now().toString());
-            ctx.status(HttpStatus.BAD_REQUEST).json(valError);
-            return null; 
-        } 
-    }
-
-    private void internalError(Context ctx, String action, Exception e) {
-        log.error("Failed to {}", action, e);
-        ctx.status(HttpStatus.INTERNAL_SERVER_ERROR)
-        .json(new ErrorResponse("Internal server error", null, Instant.now().toString()));
     }
 
 }

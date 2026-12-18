@@ -18,12 +18,14 @@ public class App {
         log.info("Starting app");
         var healthService = new HealthService();
         var travelPlansService = new TravelPlansService();
+        var locationsSerivce = new LocationsService();
         Javalin.create(config -> {
             config.jsonMapper(new JavalinJackson().updateMapper(mapper -> mapper.disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)));
             config.routes.get("/", ctx -> ctx.result("Hello World"));
 
             HealthResources.register(config, healthService);
             TravelPlansResources.register(config, travelPlansService);
+            LocationsResources.register(config, locationsSerivce);
         }).start(7070);
     }
 }
