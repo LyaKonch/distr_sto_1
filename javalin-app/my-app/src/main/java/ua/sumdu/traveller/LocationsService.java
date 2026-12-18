@@ -26,6 +26,7 @@ import ua.sumdu.traveller.model.ErrorResponse;
 import ua.sumdu.traveller.model.Location;
 import ua.sumdu.traveller.model.TravelPlan;
 import ua.sumdu.traveller.model.TravelPlanSummary;
+import ua.sumdu.traveller.model.UpdateLocationRequest;
 import ua.sumdu.traveller.model.UpdateTravelPlanRequest;
 
 
@@ -153,9 +154,114 @@ public class LocationsService {
         }
     }
 
-    public void updateLocationToTravelPlanById(Context ctx) {
-        
+    public void updateLocationById(Context ctx) {
+        try {
+            UUID id = HttpHelpers.parseUUID(ctx);
+            if (id == null) return;
+
+            UpdateLocationRequest req = ctx.bodyValidator(UpdateLocationRequest.class)
+                // Name: якщо передано, не може бути порожнім і не довше 200 символів
+                .check(r -> r.name() == null || !r.name().trim().isEmpty(), "Name must not be empty")
+                .check(r -> r.name() == null || r.name().length() <= 200, "Name must be at most 200 characters")
+
+                // Latitude: [-90, 90], max 6 decimal places
+                .check(r -> r.latitude() == null || 
+                    (r.latitude().compareTo(new BigDecimal("-90")) >= 0 && 
+                    r.latitude().compareTo(new BigDecimal("90")) <= 0 &&
+                    r.latitude().stripTrailingZeros().scale() <= 6),
+                    "Latitude must be between -90 and 90 with at most 6 decimal places")
+
+                // Longitude: [-180, 180], max 6 decimal places
+                .check(r -> r.longitude() == null || 
+                    (r.longitude().compareTo(new BigDecimal("-180")) >= 0 && 
+                    r.longitude().compareTo(new BigDecimal("180")) <= 0 &&
+                    r.longitude().stripTrailingZeros().scale() <= 6),
+                    "Longitude must be between -180 and 180 with at most 6 decimal places")
+
+                // Visit order: > 0 if provided
+                .check(r -> r.visitOrder() == null || r.visitOrder() > 0, "Visit order must be greater than 0")
+
+                // Dates: departure_date must be >= arrival_date if both are provided
+                .check(r -> r.arrivalDate() == null || r.departureDate() == null || 
+                    !r.departureDate().isBefore(r.arrivalDate()),
+                    "Departure date must be on or after arrival date")
+
+                // Budget: >= 0, max 2 decimal places
+                .check(r -> r.budget() == null || 
+                    (r.budget().compareTo(BigDecimal.ZERO) >= 0 && 
+                    r.budget().stripTrailingZeros().scale() <= 2 &&
+                    r.budget().compareTo(new BigDecimal("100000000")) < 0),
+                    "Budget must be greater than or equal to 0 and have at most 2 decimal places")
+                .get();
+
+            String sql = """
+                UPDATE locations SET
+                    name           = COALESCE(?, name),
+                    address        = COALESCE(?, address),
+                    latitude       = COALESCE(?, latitude),
+                    longitude      = COALESCE(?, longitude),
+                    visit_order    = COALESCE(?, visit_order),
+                    arrival_date   = COALESCE(?, arrival_date),
+                    departure_date = COALESCE(?, departure_date),
+                    budget         = COALESCE(?, budget),
+                    notes          = COALESCE(?, notes)
+                WHERE id = ?
+                RETURNING *
+                """;
+
+            try (Connection conn = Database.getConnection(); 
+                PreparedStatement stmt = conn.prepareStatement(sql)) {
+                
+                stmt.setString(1, req.name() != null ? req.name().trim() : null);
+                stmt.setString(2, req.address());
+                stmt.setBigDecimal(3, req.latitude());
+                stmt.setBigDecimal(4, req.longitude());
+                stmt.setObject(5, req.visitOrder());
+                stmt.setObject(6, req.arrivalDate());
+                stmt.setObject(7, req.departureDate());
+                stmt.setBigDecimal(8, req.budget());
+                stmt.setString(9, req.notes());
+                stmt.setObject(10, id);
+
+                try (ResultSet rs = stmt.executeQuery()) {
+                    if (rs.next()) {
+                        Location updatedLocation = Mappers.mapLocation(rs);
+                        ctx.status(HttpStatus.OK).json(updatedLocation);
+                    } else {
+                        ctx.status(HttpStatus.NOT_FOUND).json(new ErrorResponse(
+                            "Location not found", 
+                            null, 
+                            Instant.now().toString()
+                        ));
+                    }
+                }
+            }
+        } catch (SQLException e) {
+            if ("23514".equals(e.getSQLState())) { // Check constraint violated
+                var messages = List.of("Data violates database constraints (e.g. departure_date before arrival_date)");
+                var valError = new ErrorResponse("Validation error", messages, Instant.now().toString());
+                ctx.status(HttpStatus.BAD_REQUEST).json(valError);
+            } else if ("23505".equals(e.getSQLState())) { // Unique constraint violated (travel_plan_id, visit_order)
+                ctx.status(HttpStatus.CONFLICT).json(new ConflictResponse(
+                    "Conflict: Visit order already exists for this travel plan",
+                    null,
+                    "Choose a different visit_order"
+                ));
+            } else {
+                HttpHelpers.internalError(ctx, "update location", e);
+            }
+        } catch (ValidationException e) {
+            var messages = e.getErrors().values().stream()
+                .flatMap(List::stream)
+                .map(err -> err.getMessage())
+                .toList();
+            var valError = new ErrorResponse("Validation error", messages, Instant.now().toString());
+            ctx.status(HttpStatus.BAD_REQUEST).json(valError);
+        } catch (Exception e) {
+            HttpHelpers.internalError(ctx, "update location", e);
+        }
     }
+
 
     public void deleteLocationById(Context ctx) {
         try{

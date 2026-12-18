@@ -15,7 +15,7 @@ public class LocationsResources {
                     });
                 });
                 path("/locations/{id}",()->{
-                    put(locationsService::updateLocationToTravelPlanById);
+                    put(locationsService::updateLocationById);
                     delete(locationsService::deleteLocationById);
                 });
             });
