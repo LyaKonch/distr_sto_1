@@ -157,8 +157,25 @@ public class LocationsService {
         
     }
 
-    public void deleteLocationToTravelPlanById(Context ctx) {
-        
+    public void deleteLocationById(Context ctx) {
+        try{
+            UUID id = HttpHelpers.parseUUID(ctx);
+            if (id == null) return;
+
+            String sql = "DELETE FROM locations WHERE id = ?";
+            try (Connection conn = Database.getConnection(); PreparedStatement stmt = conn.prepareStatement(sql)) {
+                stmt.setObject(1, id);
+                int rowsAffected = stmt.executeUpdate();
+                if(rowsAffected == 0){
+                    ctx.status(HttpStatus.NOT_FOUND).json(new ErrorResponse("Location not found", null, Instant.now().toString()));
+                    return;
+                }
+
+                ctx.status(HttpStatus.NO_CONTENT);
+            }       
+        }catch (Exception e) {
+            HttpHelpers.internalError(ctx, "delete location", e);
+        }
     }    
     
 }

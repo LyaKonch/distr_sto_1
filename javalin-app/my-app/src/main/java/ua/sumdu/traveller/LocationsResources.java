@@ -16,7 +16,7 @@ public class LocationsResources {
                 });
                 path("/locations/{id}",()->{
                     put(locationsService::updateLocationToTravelPlanById);
-                    delete(locationsService::deleteLocationToTravelPlanById);
+                    delete(locationsService::deleteLocationById);
                 });
             });
         });
