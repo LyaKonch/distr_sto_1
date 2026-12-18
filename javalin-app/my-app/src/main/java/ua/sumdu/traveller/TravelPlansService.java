@@ -107,6 +107,7 @@ public class TravelPlansService {
     public void getTravelPlanById(Context ctx) {
         try{
             UUID id = parseUUID( ctx);
+            if (id == null) return;
 
             String sql = "SELECT * FROM travel_plans WHERE id = ?";
             try (Connection conn = Database.getConnection(); PreparedStatement stmt = conn.prepareStatement(sql)) {
@@ -146,7 +147,24 @@ public class TravelPlansService {
     }
 
     public void deleteTravelPlanById(Context ctx) {
-        
+        try{
+            UUID id = parseUUID(ctx);
+            if (id == null) return;
+            
+            String sql = "DELETE FROM travel_plans WHERE id = ?";
+            try (Connection conn = Database.getConnection(); PreparedStatement stmt = conn.prepareStatement(sql)) {
+                stmt.setObject(1, id);
+                int rowsAffected = stmt.executeUpdate();
+                if(rowsAffected == 0){
+                    ctx.status(HttpStatus.NOT_FOUND).json(new ErrorResponse("Travel plan not found", null, Instant.now().toString()));
+                    return;
+                }
+
+                ctx.status(HttpStatus.NO_CONTENT);
+            }       
+        }catch (Exception e) {
+            internalError(ctx, "delete travel plan", e);
+        }
     }
 
     private TravelPlan mapPlan(ResultSet rs) throws SQLException{
