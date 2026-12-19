@@ -192,6 +192,7 @@ public class LocationsService {
                     r.budget().stripTrailingZeros().scale() <= 2 &&
                     r.budget().compareTo(new BigDecimal("100000000")) < 0),
                     "Budget must be greater than or equal to 0 and have at most 2 decimal places")
+                .check(r -> r.version() != null && r.version() >= 1, "Version must not be zero")
                 .get();
 
             String sql = """
@@ -204,8 +205,9 @@ public class LocationsService {
                     arrival_date   = COALESCE(?, arrival_date),
                     departure_date = COALESCE(?, departure_date),
                     budget         = COALESCE(?, budget),
-                    notes          = COALESCE(?, notes)
-                WHERE id = ?
+                    notes          = COALESCE(?, notes),
+                    version = version + 1
+                WHERE id = ? and version = ?
                 RETURNING *
                 """;
 
@@ -222,17 +224,34 @@ public class LocationsService {
                 stmt.setBigDecimal(8, req.budget());
                 stmt.setString(9, req.notes());
                 stmt.setObject(10, id);
+                stmt.setObject(11, req.version());
 
                 try (ResultSet rs = stmt.executeQuery()) {
                     if (rs.next()) {
                         Location updatedLocation = Mappers.mapLocation(rs);
                         ctx.status(HttpStatus.OK).json(updatedLocation);
                     } else {
-                        ctx.status(HttpStatus.NOT_FOUND).json(new ErrorResponse(
-                            "Location not found", 
-                            null, 
-                            Instant.now().toString()
-                        ));
+                        String checkSql = "SELECT version FROM locations WHERE id = ?";
+                        try (PreparedStatement checkStmt = conn.prepareStatement(checkSql)) {
+                            checkStmt.setObject(1, id);
+                            try (ResultSet checkRs = checkStmt.executeQuery()) {
+                                if (checkRs.next()) {
+                                    int currentVersion = checkRs.getInt("version");
+                                    ctx.status(HttpStatus.CONFLICT).json(new ConflictResponse(
+                                        "Conflict: Location was modified by another user",
+                                        currentVersion,
+                                        "Please refresh and try again"
+                                    ));
+                                } else {
+                                    ctx.status(HttpStatus.NOT_FOUND).json(new ErrorResponse(
+                                        "Location not found", 
+                                        null, 
+                                        Instant.now().toString()
+                                    ));
+                                }
+                            }
+                        }
+                        
                     }
                 }
             }

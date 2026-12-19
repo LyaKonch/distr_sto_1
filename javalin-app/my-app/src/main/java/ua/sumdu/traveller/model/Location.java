@@ -18,5 +18,6 @@ public record Location(
     @JsonProperty("departure_date") OffsetDateTime departureDate,
     BigDecimal budget,
     String notes,
+    int version,
     @JsonProperty("created_at") OffsetDateTime createdAt
 ) {}

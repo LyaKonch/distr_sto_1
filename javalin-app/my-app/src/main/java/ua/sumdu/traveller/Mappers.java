@@ -41,6 +41,7 @@ public final class Mappers {
             rs.getObject("departure_date", OffsetDateTime.class),
             rs.getBigDecimal("budget"),
             rs.getString("notes"),
+            rs.getInt("version"),
             rs.getObject("created_at", OffsetDateTime.class)
         );
     }

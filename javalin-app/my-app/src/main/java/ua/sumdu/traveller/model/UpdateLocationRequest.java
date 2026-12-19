@@ -13,5 +13,6 @@ public record UpdateLocationRequest(
     @JsonProperty("arrival_date") OffsetDateTime arrivalDate,
     @JsonProperty("departure_date") OffsetDateTime departureDate,
     BigDecimal budget,
-    String notes
+    String notes,
+    Integer version
 ) {}
