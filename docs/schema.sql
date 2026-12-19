@@ -32,6 +32,7 @@ CREATE TABLE locations (
     departure_date TIMESTAMP WITH TIME ZONE,
     budget DECIMAL(10,2),
     notes TEXT,
+    version INTEGER NOT NULL DEFAULT 1 CHECK (version > 0),
     created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
     
     CONSTRAINT check_coordinates_lat CHECK (latitude IS NULL OR latitude BETWEEN -90 AND 90),
@@ -43,7 +44,7 @@ CREATE TABLE locations (
 
 -- Trigger to auto-assign visit_order for new locations
 CREATE OR REPLACE FUNCTION assign_location_order()
-RETURNS TRIGGER AS $
+RETURNS TRIGGER AS $$
 BEGIN
     -- If visit_order not provided, auto-assign next available
     IF NEW.visit_order IS NULL THEN
@@ -54,7 +55,7 @@ BEGIN
     END IF;
     RETURN NEW;
 END;
-$ language 'plpgsql';
+$$ language 'plpgsql';
 
 CREATE TRIGGER auto_assign_location_order
     BEFORE INSERT ON locations
