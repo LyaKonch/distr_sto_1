@@ -1,0 +1,13 @@
+# Server settings
+server.port=7070
+
+# HikariCP / PostgreSQL settings
+jdbcUrl=jdbc:postgresql://localhost:5432/<database>
+username=
+password=
+driverClassName=org.postgresql.Driver
+
+# Optional pool tuning
+maximumPoolSize=10
+minimumIdle=2
+connectionTimeout=30000
